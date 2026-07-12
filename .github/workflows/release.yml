@@ -1,6 +1,12 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semver version to release, for example 0.1.0"
+        required: true
+        type: string
   push:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
@@ -11,6 +17,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
 
     steps:
       - name: Check out repository
@@ -26,7 +34,7 @@ jobs:
         run: npm ci
 
       - name: Verify release metadata
-        run: node scripts/bump-version.mjs "$GITHUB_REF_NAME" --check
+        run: node scripts/bump-version.mjs "$RELEASE_VERSION" --check
 
       - name: Run release checks
         run: npm run release:check
@@ -35,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$RELEASE_VERSION" \
             main.js manifest.json styles.css \
-            --title "Checkbox Cascade $GITHUB_REF_NAME" \
-            --notes "Release assets for Checkbox Cascade $GITHUB_REF_NAME."
+            --title "Checkbox Cascade $RELEASE_VERSION" \
+            --notes "Release assets for Checkbox Cascade $RELEASE_VERSION."
