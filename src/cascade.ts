@@ -54,6 +54,7 @@ export function didStandardCheckboxStateChange(beforeLine: string | null, afterL
     && after !== null
     && before.isStandardState
     && after.isStandardState
+    && sameTaskExceptCheckboxState(beforeLine, before, afterLine, after)
     && normalizeStandardState(before.state) !== normalizeStandardState(after.state);
 }
 
@@ -130,4 +131,14 @@ function isStandardCheckboxState(state: string): boolean {
 
 function normalizeStandardState(state: string): " " | "x" {
   return state === " " ? " " : "x";
+}
+
+function sameTaskExceptCheckboxState(
+  beforeLine: string,
+  before: TaskLine,
+  afterLine: string,
+  after: TaskLine,
+): boolean {
+  return `${beforeLine.slice(0, before.markerFromCh)}${beforeLine.slice(before.markerToCh)}`
+    === `${afterLine.slice(0, after.markerFromCh)}${afterLine.slice(after.markerToCh)}`;
 }

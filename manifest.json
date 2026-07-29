@@ -1,9 +1,9 @@
 {
   "id": "checkbox-cascade",
   "name": "Checkbox Cascade",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "minAppVersion": "1.8.7",
-  "description": "Cascade Markdown task checkbox changes from parent list items to nested child tasks.",
+  "description": "Cascade nested task checkboxes and move unfinished tasks to the next daily note.",
   "author": "metrdev",
   "authorUrl": "https://github.com/metrdev",
   "isDesktopOnly": false

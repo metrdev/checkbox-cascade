@@ -1,17 +1,18 @@
 {
   "name": "checkbox-cascade",
-  "version": "0.1.0",
-  "description": "Cascade Markdown task checkbox changes from parent list items to nested child tasks.",
+  "version": "0.2.1",
+  "description": "Cascade nested task checkboxes and move unfinished tasks to the next daily note.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs --watch",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "bundle-smoke": "node scripts/bundle-smoke.cjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/**/*.test.ts",
     "privacy-check": "node scripts/privacy-check.mjs",
     "lint:obsidian": "eslint \"src/**/*.ts\"",
     "bump-version": "node scripts/bump-version.mjs",
-    "release:check": "node scripts/bump-version.mjs --check && npm run typecheck && npm test && npm run build && npm run privacy-check && npm audit --omit=dev && npm run lint:obsidian"
+    "release:check": "node scripts/bump-version.mjs --check && npm run typecheck && npm test && npm run build && npm run bundle-smoke && npm run privacy-check && npm audit --omit=dev && npm run lint:obsidian"
   },
   "keywords": [
     "obsidian",
@@ -44,5 +45,8 @@
     "tsx": "^4.22.4",
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.62.0"
+  },
+  "dependencies": {
+    "obsidian-daily-notes-interface": "^0.9.5"
   }
 }

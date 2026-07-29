@@ -23,6 +23,17 @@ describe("task line parsing", () => {
     assert.equal(didStandardCheckboxStateChange("- [ ] A", "- [ ] Renamed"), false);
     assert.equal(didStandardCheckboxStateChange("- [-] A", "- [x] A"), false);
   });
+
+  it("does not treat a checked child moved above its parent as a toggle", () => {
+    assert.equal(
+      didStandardCheckboxStateChange("- [ ] Parent", "  - [x] Completed child"),
+      false,
+    );
+    assert.equal(
+      didStandardCheckboxStateChange("  - [x] Completed child", "- [ ] Parent"),
+      false,
+    );
+  });
 });
 
 describe("cascade planning", () => {

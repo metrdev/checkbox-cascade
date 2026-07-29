@@ -1,6 +1,16 @@
-import { Notice, Plugin } from "obsidian";
+import { MarkdownView, moment, Notice, Plugin, type Editor, type TFile } from "obsidian";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { didStandardCheckboxStateChange, planCascade } from "./cascade";
+import {
+  appHasDailyNotesPluginLoaded,
+  createDailyNote,
+  getAllDailyNotes,
+  getDailyNote,
+  getDateFromFile,
+} from "obsidian-daily-notes-interface";
+import { planCascade } from "./cascade";
+import { ROLLOVER_COMMAND_ID, ROLLOVER_COMMAND_NAME } from "./commands";
+import { changedStandardCheckboxLineIndexes } from "./editor-change";
+import { commitRollover, rolloverOpenSiblingTasks } from "./rollover";
 import { CheckboxCascadeSettingTab } from "./settings-tab";
 import { DEFAULT_SETTINGS, normalizeSettingsData, type CheckboxCascadeSettings } from "./settings";
 
@@ -13,6 +23,22 @@ export default class CheckboxCascadePlugin extends Plugin {
 
     this.addSettingTab(new CheckboxCascadeSettingTab(this.app, this));
     this.registerEditorExtension(EditorView.updateListener.of((update) => this.handleEditorUpdate(update)));
+    this.addCommand({
+      id: ROLLOVER_COMMAND_ID,
+      name: ROLLOVER_COMMAND_NAME,
+      callback: async () => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (view === null || view.file === null) {
+          new Notice("Checkbox cascade: open a daily note first.");
+          return;
+        }
+        if (view.getMode() !== "source") {
+          new Notice("Checkbox cascade: switch the daily note to editing view first.");
+          return;
+        }
+        await this.rolloverToNextDailyNote(view.editor, view.file);
+      },
+    });
   }
 
   async loadSettings(): Promise<void> {
@@ -23,18 +49,95 @@ export default class CheckboxCascadePlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
+  private async rolloverToNextDailyNote(editor: Editor, sourceFile: TFile): Promise<void> {
+    try {
+      if (!appHasDailyNotesPluginLoaded()) {
+        new Notice("Checkbox cascade: enable daily notes first.");
+        return;
+      }
+
+      const sourceDate = getDateFromFile(sourceFile, "day") as DailyNoteMoment | null;
+      const dailyNotes = getAllDailyNotes();
+      const registeredSource = sourceDate === null
+        ? null
+        : getDailyNote(sourceDate, dailyNotes) as TFile | null;
+      if (sourceDate === null || registeredSource?.path !== sourceFile.path) {
+        new Notice("Checkbox cascade: the active file is not a daily note.");
+        return;
+      }
+
+      const preflight = rolloverOpenSiblingTasks(
+        editor.getValue(),
+        "",
+        editor.getCursor().line,
+      );
+      if (!preflight.ok) {
+        showRolloverFailure(preflight.reason);
+        return;
+      }
+
+      const targetDate: DailyNoteMoment = sourceDate.clone().add(1, "day");
+      const existingTarget = getDailyNote(targetDate, dailyNotes) as TFile | null;
+      const targetFile = existingTarget ?? await createDailyNote(targetDate);
+      if (targetFile === undefined) {
+        new Notice("Checkbox cascade: could not create the next daily note.");
+        return;
+      }
+      if (targetFile.path === sourceFile.path) {
+        new Notice("Checkbox cascade: Daily notes format resolves both dates to the same file.");
+        return;
+      }
+
+      const sourceText = editor.getValue();
+      const targetText = await this.app.vault.read(targetFile);
+      const result = rolloverOpenSiblingTasks(
+        sourceText,
+        targetText,
+        editor.getCursor().line,
+      );
+      if (!result.ok) {
+        showRolloverFailure(result.reason);
+        return;
+      }
+
+      let targetWriteApplied = false;
+      await commitRollover(result, targetText, {
+        writeTarget: async (text) => {
+          const expectedText = targetWriteApplied ? result.targetText : targetText;
+          await this.app.vault.process(targetFile, (currentText) => {
+            if (currentText !== expectedText) {
+              throw new Error("Target daily note changed during task rollover.");
+            }
+            return text;
+          });
+          targetWriteApplied = !targetWriteApplied;
+        },
+        writeSource: async (text) => {
+          if (editor.getValue() !== sourceText) {
+            throw new Error("Source daily note changed during task rollover.");
+          }
+          return replaceEditorDocument(editor, text);
+        },
+      });
+      new Notice(
+        `Checkbox Cascade moved ${result.movedTaskCount} task${result.movedTaskCount === 1 ? "" : "s"} to ${targetFile.basename}.`,
+      );
+    } catch (error) {
+      console.error("Checkbox Cascade failed to move tasks to the next daily note.", error);
+      new Notice("Checkbox cascade: task rollover failed; no source tasks were intentionally removed.");
+    }
+  }
+
   private handleEditorUpdate(update: ViewUpdate): void {
     if (!this.settings.cascadeParentToChildren || this.applyingCascade || !update.docChanged) {
       return;
     }
 
-    for (const lineIndex of changedLineIndexes(update)) {
-      const beforeLine = lineText(update.startState.doc, lineIndex);
-      const afterLine = lineText(update.state.doc, lineIndex);
-      if (!didStandardCheckboxStateChange(beforeLine, afterLine)) {
-        continue;
-      }
-
+    for (const lineIndex of changedStandardCheckboxLineIndexes(
+      update.startState.doc,
+      update.state.doc,
+      update.changes,
+    )) {
       const plan = planCascade(update.state.doc.toString().split("\n"), lineIndex, {
         affectCustomCheckboxStates: this.settings.affectCustomCheckboxStates,
       });
@@ -67,31 +170,20 @@ export default class CheckboxCascadePlugin extends Plugin {
   }
 }
 
-function changedLineIndexes(update: ViewUpdate): number[] {
-  const lineIndexes = new Set<number>();
+type DailyNoteMoment = ReturnType<typeof moment>;
 
-  update.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-    const startPosition = clampDocumentPosition(update, fromB);
-    const endPosition = clampDocumentPosition(update, Math.max(fromB, toB - 1));
-    const startLine = update.state.doc.lineAt(startPosition).number - 1;
-    const endLine = update.state.doc.lineAt(endPosition).number - 1;
-
-    for (let lineIndex = startLine; lineIndex <= endLine; lineIndex += 1) {
-      lineIndexes.add(lineIndex);
-    }
-  });
-
-  return Array.from(lineIndexes).sort((left, right) => left - right);
+function showRolloverFailure(reason: "cursor-not-task" | "no-open-tasks"): void {
+  new Notice(reason === "cursor-not-task"
+    ? "Checkbox cascade: place the cursor on a task."
+    : "Checkbox cascade: no open sibling tasks found at this level.");
 }
 
-function clampDocumentPosition(update: ViewUpdate, position: number): number {
-  return Math.max(0, Math.min(position, update.state.doc.length));
-}
-
-function lineText(doc: ViewUpdate["state"]["doc"], lineIndex: number): string | null {
-  if (lineIndex < 0 || lineIndex >= doc.lines) {
-    return null;
-  }
-
-  return doc.line(lineIndex + 1).text;
+function replaceEditorDocument(editor: Editor, text: string): Promise<void> {
+  const lastLine = editor.lastLine();
+  editor.replaceRange(
+    text,
+    { line: 0, ch: 0 },
+    { line: lastLine, ch: editor.getLine(lastLine).length },
+  );
+  return Promise.resolve();
 }
