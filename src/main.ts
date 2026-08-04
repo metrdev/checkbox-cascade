@@ -8,9 +8,20 @@ import {
   getDateFromFile,
 } from "obsidian-daily-notes-interface";
 import { planCascade } from "./cascade";
-import { ROLLOVER_COMMAND_ID, ROLLOVER_COMMAND_NAME } from "./commands";
+import {
+  CURRENT_TASK_ROLLOVER_COMMAND_ID,
+  CURRENT_TASK_ROLLOVER_COMMAND_NAME,
+  ROLLOVER_COMMAND_ID,
+  ROLLOVER_COMMAND_NAME,
+} from "./commands";
 import { changedStandardCheckboxLineIndexes } from "./editor-change";
-import { commitRollover, rolloverOpenSiblingTasks } from "./rollover";
+import {
+  commitRollover,
+  rolloverCurrentOpenTask,
+  rolloverOpenSiblingTasks,
+  type RolloverFailureReason,
+  type RolloverResult,
+} from "./rollover";
 import { CheckboxCascadeSettingTab } from "./settings-tab";
 import { DEFAULT_SETTINGS, normalizeSettingsData, type CheckboxCascadeSettings } from "./settings";
 
@@ -23,9 +34,26 @@ export default class CheckboxCascadePlugin extends Plugin {
 
     this.addSettingTab(new CheckboxCascadeSettingTab(this.app, this));
     this.registerEditorExtension(EditorView.updateListener.of((update) => this.handleEditorUpdate(update)));
+    this.registerRolloverCommand(
+      ROLLOVER_COMMAND_ID,
+      ROLLOVER_COMMAND_NAME,
+      rolloverOpenSiblingTasks,
+    );
+    this.registerRolloverCommand(
+      CURRENT_TASK_ROLLOVER_COMMAND_ID,
+      CURRENT_TASK_ROLLOVER_COMMAND_NAME,
+      rolloverCurrentOpenTask,
+    );
+  }
+
+  private registerRolloverCommand(
+    id: string,
+    name: string,
+    planRollover: RolloverPlanner,
+  ): void {
     this.addCommand({
-      id: ROLLOVER_COMMAND_ID,
-      name: ROLLOVER_COMMAND_NAME,
+      id,
+      name,
       callback: async () => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (view === null || view.file === null) {
@@ -36,7 +64,7 @@ export default class CheckboxCascadePlugin extends Plugin {
           new Notice("Checkbox cascade: switch the daily note to editing view first.");
           return;
         }
-        await this.rolloverToNextDailyNote(view.editor, view.file);
+        await this.rolloverToNextDailyNote(view.editor, view.file, planRollover);
       },
     });
   }
@@ -49,7 +77,11 @@ export default class CheckboxCascadePlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
-  private async rolloverToNextDailyNote(editor: Editor, sourceFile: TFile): Promise<void> {
+  private async rolloverToNextDailyNote(
+    editor: Editor,
+    sourceFile: TFile,
+    planRollover: RolloverPlanner,
+  ): Promise<void> {
     try {
       if (!appHasDailyNotesPluginLoaded()) {
         new Notice("Checkbox cascade: enable daily notes first.");
@@ -66,7 +98,7 @@ export default class CheckboxCascadePlugin extends Plugin {
         return;
       }
 
-      const preflight = rolloverOpenSiblingTasks(
+      const preflight = planRollover(
         editor.getValue(),
         "",
         editor.getCursor().line,
@@ -90,7 +122,7 @@ export default class CheckboxCascadePlugin extends Plugin {
 
       const sourceText = editor.getValue();
       const targetText = await this.app.vault.read(targetFile);
-      const result = rolloverOpenSiblingTasks(
+      const result = planRollover(
         sourceText,
         targetText,
         editor.getCursor().line,
@@ -171,11 +203,20 @@ export default class CheckboxCascadePlugin extends Plugin {
 }
 
 type DailyNoteMoment = ReturnType<typeof moment>;
+type RolloverPlanner = (
+  sourceText: string,
+  targetText: string,
+  cursorLine: number,
+) => RolloverResult;
 
-function showRolloverFailure(reason: "cursor-not-task" | "no-open-tasks"): void {
-  new Notice(reason === "cursor-not-task"
-    ? "Checkbox cascade: place the cursor on a task."
-    : "Checkbox cascade: no open sibling tasks found at this level.");
+function showRolloverFailure(reason: RolloverFailureReason): void {
+  if (reason === "cursor-not-task") {
+    new Notice("Select a task before running this command.");
+  } else if (reason === "current-task-not-open") {
+    new Notice("Checkbox cascade: the current task is not open.");
+  } else {
+    new Notice("Checkbox cascade: no open sibling tasks found at this level.");
+  }
 }
 
 function replaceEditorDocument(editor: Editor, text: string): Promise<void> {

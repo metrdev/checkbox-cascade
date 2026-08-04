@@ -76,16 +76,21 @@ async function run() {
     const plugin = new PluginClass();
     await plugin.onload();
 
-    const rollover = commands.find((command) => (
-      command.id === "rollover-open-tasks-to-next-daily-note"
-    ));
-    assert.ok(rollover, "Rollover command was not registered by plugin onload().");
-    assert.equal(
-      typeof rollover.callback,
-      "function",
-      "Rollover command is hidden outside an active editor because it uses editorCallback.",
-    );
-    process.stdout.write(`PASS ${bundlePath}\nCOMMAND ${rollover.name}\n`);
+    const expectedCommandIds = [
+      "rollover-open-tasks-to-next-daily-note",
+      "rollover-current-task-to-next-daily-note",
+    ];
+    for (const commandId of expectedCommandIds) {
+      const rollover = commands.find((command) => command.id === commandId);
+      assert.ok(rollover, `${commandId} was not registered by plugin onload().`);
+      assert.equal(
+        typeof rollover.callback,
+        "function",
+        `${commandId} is hidden outside an active editor because it uses editorCallback.`,
+      );
+      process.stdout.write(`COMMAND ${rollover.name}\n`);
+    }
+    process.stdout.write(`PASS ${bundlePath}\n`);
   } finally {
     Module._load = originalLoad;
   }

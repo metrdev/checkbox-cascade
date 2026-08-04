@@ -1,6 +1,10 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import { commitRollover, rolloverOpenSiblingTasks } from "../src/rollover";
+import {
+  commitRollover,
+  rolloverCurrentOpenTask,
+  rolloverOpenSiblingTasks,
+} from "../src/rollover";
 
 describe("daily task rollover", () => {
   it("moves every open sibling with its complete subtree", () => {
@@ -221,5 +225,118 @@ describe("daily task rollover", () => {
     }), /source failed/);
 
     assert.deepEqual(targetWrites, [result.targetText, "- [ ] Parent"]);
+  });
+});
+
+describe("current task rollover", () => {
+  it("moves only the open task under the cursor with its complete subtree", () => {
+    const source = [
+      "- [ ] Parent",
+      "  - [ ] Keep before",
+      "  - [ ] Move current",
+      "    - [x] Completed child",
+      "    - [-] Custom-state child",
+      "    - ordinary child item",
+      "  - [ ] Keep after",
+    ].join("\n");
+    const target = "- [ ] Parent\n  - [ ] Existing";
+
+    const result = rolloverCurrentOpenTask(source, target, 2);
+
+    assert.deepEqual(result, {
+      ok: true,
+      sourceText: [
+        "- [ ] Parent",
+        "  - [ ] Keep before",
+        "  - [ ] Keep after",
+      ].join("\n"),
+      targetText: [
+        "- [ ] Parent",
+        "  - [ ] Existing",
+        "  - [ ] Move current",
+        "    - [x] Completed child",
+        "    - [-] Custom-state child",
+        "    - ordinary child item",
+      ].join("\n"),
+      movedTaskCount: 1,
+    });
+  });
+
+  it("creates the missing ancestor chain for a nested current task", () => {
+    const source = [
+      "- [ ] Work",
+      "  - [x] Completed project parent",
+      "    - [ ] Move current",
+    ].join("\n");
+
+    const result = rolloverCurrentOpenTask(source, "# Tomorrow", 2);
+
+    assert.deepEqual(result, {
+      ok: true,
+      sourceText: "- [ ] Work\n  - [x] Completed project parent",
+      targetText: [
+        "# Tomorrow",
+        "",
+        "- [ ] Work",
+        "  - [x] Completed project parent",
+        "    - [ ] Move current",
+      ].join("\n"),
+      movedTaskCount: 1,
+    });
+  });
+
+  it("moves a root task to the end of the target note", () => {
+    const source = "- [ ] Move root\n  - [x] Child\n- [ ] Keep root";
+
+    const result = rolloverCurrentOpenTask(source, "# Tomorrow", 0);
+
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.equal(result.sourceText, "- [ ] Keep root");
+      assert.equal(result.targetText, "# Tomorrow\n\n- [ ] Move root\n  - [x] Child");
+    }
+  });
+
+  it("rejects completed and custom-state current tasks", () => {
+    assert.deepEqual(
+      rolloverCurrentOpenTask("- [x] Completed", "", 0),
+      { ok: false, reason: "current-task-not-open" },
+    );
+    assert.deepEqual(
+      rolloverCurrentOpenTask("- [-] In progress", "", 0),
+      { ok: false, reason: "current-task-not-open" },
+    );
+  });
+
+  it("rejects a cursor line that is not a task", () => {
+    assert.deepEqual(
+      rolloverCurrentOpenTask("- ordinary item", "", 0),
+      { ok: false, reason: "cursor-not-task" },
+    );
+  });
+
+  it("preserves loose-list blank lines inside the current task subtree", () => {
+    const source = [
+      "- [ ] Parent",
+      "  - [ ] Move current",
+      "    - [x] First child",
+      "",
+      "    - [ ] Child after blank",
+      "  - [ ] Keep sibling",
+    ].join("\n");
+
+    const result = rolloverCurrentOpenTask(source, "- [ ] Parent", 1);
+
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.equal(result.sourceText, "- [ ] Parent\n  - [ ] Keep sibling");
+      assert.equal(result.targetText, [
+        "- [ ] Parent",
+        "  - [ ] Move current",
+        "    - [x] First child",
+        "",
+        "    - [ ] Child after blank",
+      ].join("\n"));
+    }
   });
 });

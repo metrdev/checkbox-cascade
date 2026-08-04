@@ -30,13 +30,18 @@ Clicking the parent back to unchecked changes nested standard child checkboxes b
 
 ## Move Tasks To The Next Daily Note
 
-Run `Checkbox Cascade: Move open sibling tasks to next daily note` while the cursor is on a task in a daily note.
+The plugin provides two commands:
+
+- `Checkbox Cascade: Move open sibling tasks to next daily note` moves every unchecked `[ ]` sibling at the cursor's level.
+- `Checkbox Cascade: Move current task to next daily note` moves only the unchecked `[ ]` task under the cursor.
+
+Run either command while the cursor is on a task in a daily note.
 
 The command:
 
-- Finds every unchecked `[ ]` task at the cursor's indentation level under the same immediate parent.
+- Selects tasks according to the command while leaving all non-selected siblings in place.
 - Moves each matching task with its complete nested subtree. Completed and custom-state descendants move unchanged.
-- Leaves checked and custom-state sibling tasks in the source note.
+- Rejects a checked or custom-state root task for the current-task command.
 - Uses the date of the active daily note and moves tasks to the next calendar day.
 - Respects the Daily Notes folder, date format, and template. If the next note does not exist, the command creates it from the configured template.
 - Inserts tasks under the same ancestor task chain in the target. Missing ancestors are created automatically, and ancestor checkbox states are ignored when matching.

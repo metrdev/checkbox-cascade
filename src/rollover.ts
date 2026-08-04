@@ -1,4 +1,7 @@
-export type RolloverFailureReason = "cursor-not-task" | "no-open-tasks";
+export type RolloverFailureReason =
+  | "cursor-not-task"
+  | "current-task-not-open"
+  | "no-open-tasks";
 
 export type RolloverResult =
   | {
@@ -63,23 +66,40 @@ export function rolloverOpenSiblingTasks(
     return { ok: false, reason: "no-open-tasks" };
   }
 
-  const movedBlocks = blocks.map((block) => sourceLines.slice(block.from, block.to));
-  const sourceResult = sourceLines.filter((_line, lineIndex) => (
-    !blocks.some((block) => lineIndex >= block.from && lineIndex < block.to)
-  ));
-  const targetResult = insertIntoTarget(
-    targetText,
+  return buildRolloverResult(
     sourceLines,
+    targetText,
     ancestors,
-    movedBlocks,
+    blocks,
   );
+}
 
-  return {
-    ok: true,
-    sourceText: sourceResult.join("\n"),
-    targetText: targetResult,
-    movedTaskCount: blocks.length,
+export function rolloverCurrentOpenTask(
+  sourceText: string,
+  targetText: string,
+  cursorLine: number,
+): RolloverResult {
+  const sourceLines = sourceText.split("\n");
+  const cursorTask = parseListItem(sourceLines[cursorLine] ?? "");
+  if (cursorTask === null || cursorTask.state === null) {
+    return { ok: false, reason: "cursor-not-task" };
+  }
+  if (cursorTask.state !== " ") {
+    return { ok: false, reason: "current-task-not-open" };
+  }
+
+  const ancestors = findAncestors(sourceLines, cursorLine, cursorTask.indentWidth);
+  const block = {
+    from: cursorLine,
+    to: findSubtreeEnd(
+      sourceLines,
+      cursorLine,
+      sourceLines.length,
+      cursorTask.indentWidth,
+    ),
   };
+
+  return buildRolloverResult(sourceLines, targetText, ancestors, [block]);
 }
 
 export async function commitRollover(
@@ -113,6 +133,25 @@ interface ParsedListItem {
 interface LineRange {
   from: number;
   to: number;
+}
+
+function buildRolloverResult(
+  sourceLines: string[],
+  targetText: string,
+  ancestors: number[],
+  blocks: LineRange[],
+): Extract<RolloverResult, { ok: true }> {
+  const movedBlocks = blocks.map((block) => sourceLines.slice(block.from, block.to));
+  const sourceResult = sourceLines.filter((_line, lineIndex) => (
+    !blocks.some((block) => lineIndex >= block.from && lineIndex < block.to)
+  ));
+
+  return {
+    ok: true,
+    sourceText: sourceResult.join("\n"),
+    targetText: insertIntoTarget(targetText, sourceLines, ancestors, movedBlocks),
+    movedTaskCount: blocks.length,
+  };
 }
 
 const listItemPattern = /^(\s*)[-*+]\s+(?:\[([^\]])\](?:\s+|$))?(.*)$/;

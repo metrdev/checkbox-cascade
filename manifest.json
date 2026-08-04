@@ -1,7 +1,7 @@
 {
   "id": "checkbox-cascade",
   "name": "Checkbox Cascade",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "minAppVersion": "1.8.7",
   "description": "Cascade nested task checkboxes and move unfinished tasks to the next daily note.",
   "author": "metrdev",
